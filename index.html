@@ -341,12 +341,11 @@
     <div class="overlay" id="setupOverlay" hidden>
       <h2 class="go-title" style="font-size:22px">LEADERBOARD SETUP</h2>
       <p class="hint" style="font-size:12px;color:#93a0c4;line-height:1.6">
-        Public GitHub repo + access token.<br>
-        Saved here they work in <b>this browser only</b>.<br>
-        Paste them into the <b>LB_FILE</b> block in the file<br>to enable submissions for <b>all players</b>.
+        Firebase Realtime Database URL.<br>
+        Saved here it works in <b>this browser only</b>.<br>
+        Paste it into the <b>LB_DB</b> block in the file<br>to enable submissions for <b>all players</b>.
       </p>
-      <input id="setupRepo" class="finput" placeholder="yourname/flappy-data" spellcheck="false" autocomplete="off">
-      <input id="setupToken" class="finput" type="password" placeholder="github_pat_..." spellcheck="false" autocomplete="off">
+      <input id="setupUrl" class="finput" placeholder="https://yourapp-default-rtdb.firebaseio.com" spellcheck="false" autocomplete="off">
       <div class="row">
         <button class="btn ghost" id="testBtn">TEST</button>
         <button class="btn" id="saveCfgBtn">SAVE</button>
@@ -437,11 +436,11 @@ function renderPanels() {
 renderPanels();
 
 /* ================= username + global leaderboard =================
-   GLOBAL SETUP (scores from ALL players): a PUBLIC GitHub repo + a
-   fine-grained access token with Contents: Read & Write on that repo.
-   Fill in the token below (repo is pre-filled for flappy-bird2): */
-const LB_FILE = { repo: "flappy-bird2/flappy-bird2.github.io", token: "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", path: "leaderboard.json" };
-/* (leave token empty to configure from the in-game ⚙ menu instead — that
+   GLOBAL SETUP (scores from ALL players): a Firebase Realtime Database URL.
+   Get one free at console.firebase.google.com → Realtime Database.
+   Paste the URL below to enable submissions for ALL players. */
+const LB_DB = { url: "https://flappy-leaderboard2-default-rtdb.asia-southeast1.firebasedatabase.app" };
+/* (leave as-is to configure from the in-game ⚙ menu instead — that
     only enables submissions for THIS browser) */
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -452,18 +451,16 @@ let board = [];
 let boardState = 'loading';
 let lastSubmit = 0;
 
-const LB = (LB_FILE.repo && LB_FILE.token)
-  ? { repo: LB_FILE.repo, token: LB_FILE.token, path: LB_FILE.path }
+const LB = (LB_DB.url && LB_DB.url !== 'PASTE_FIREBASE_URL_HERE')
+  ? { url: LB_DB.url.replace(/\/+$/, '') }
   : (() => {
       const s = store.get('flappy.lbconf', null);
-      return (s && s.repo && s.token)
-        ? { repo: s.repo, token: s.token, path: s.path || 'leaderboard.json' }
-        : { repo: '', token: '', path: 'leaderboard.json' };
+      return (s && s.url)
+        ? { url: String(s.url).replace(/\/+$/, '') }
+        : { url: '' };
     })();
 
-const lbApi = () => 'https://api.github.com/repos/' + LB.repo + '/contents/' + (LB.path || 'leaderboard.json');
-const b64e = s => btoa(unescape(encodeURIComponent(s)));
-const b64d = s => { try { return decodeURIComponent(escape(atob(String(s).replace(/\s/g, '')))); } catch (e) { return null; } };
+const lbApi = () => LB.url + '/leaderboard.json';
 
 function sanitizeEntries(raw) {
   if (!Array.isArray(raw)) return [];
@@ -500,17 +497,14 @@ function renderBoard() {
 }
 
 async function loadBoard() {
-  if (!LB.repo) { boardState = 'unconfigured'; renderBoard(); return; }
+  if (!LB.url) { boardState = 'unconfigured'; renderBoard(); return; }
   const cached = store.get('flappy.lb', null);
   if (cached) { board = sanitizeEntries(cached.entries); boardState = 'cache'; renderBoard(); }
-  if (cached && Date.now() - cached.ts < 120000) return; // GitHub allows 60 unauth reads/hour/IP
+  if (cached && Date.now() - cached.ts < 60000) return; // 1-min cache
   try {
     const r = await fetch(lbApi());
-    if (r.status === 404) { board = []; boardState = 'live'; renderBoard(); return; }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
-    let data = {};
-    try { data = JSON.parse(b64d(j.content) || '{}') || {}; } catch (e) {}
+    if (!r.ok && r.status !== 404) throw new Error('HTTP ' + r.status);
+    const data = (await r.json()) || {};
     board = sanitizeEntries(data.entries);
     store.set('flappy.lb', { ts: Date.now(), entries: board });
     boardState = 'live';
@@ -531,31 +525,23 @@ function setLbNote(txt, warn) {
 
 async function submitScore() {
   const sc = score;
-  if (!(sc > 0) || !user || !LB.repo || !LB.token) return;
+  if (!(sc > 0) || !user || !LB.url) return;
   const now = Date.now();
   if (now - lastSubmit < 5000) return;
   lastSubmit = now;
   setLbNote('Submitting to the global board…');
   try {
-    const url = lbApi();
-    let sha = null;
-    let entries = board.slice();
-    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + LB.token, Accept: 'application/vnd.github+json' } });
-    if (r.status === 200) {
-      const j = await r.json();
-      sha = j.sha;
-      let data = {};
-      try { data = JSON.parse(b64d(j.content) || '{}') || {}; } catch (e) {}
-      entries = sanitizeEntries(data.entries);
+    let entries = [];
+    const r = await fetch(lbApi());
+    if (r.ok) {
+      const data = (await r.json()) || {};
+      if (Array.isArray(data.entries)) entries = sanitizeEntries(data.entries);
     } else if (r.status !== 404) throw new Error('read HTTP ' + r.status);
     entries = sanitizeEntries(entries.concat([{ name: user, score: sc }]));
-    const w = await fetch(url, {
+    const w = await fetch(lbApi(), {
       method: 'PUT',
-      headers: { Authorization: 'Bearer ' + LB.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
-      body: JSON.stringify(Object.assign(
-        { message: 'LB: ' + user + ' scored ' + sc, content: b64e(JSON.stringify({ updated: Date.now(), entries: entries })) },
-        sha ? { sha } : {}
-      ))
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ updated: Date.now(), entries: entries })
     });
     if (!w.ok) throw new Error('write HTTP ' + w.status);
     board = entries;
@@ -653,7 +639,7 @@ function finish() {
   document.getElementById('finalSpeed').textContent = 'LV ' + (level + 1);
   document.getElementById('newBestBadge').hidden = !isBest;
   setLbNote('');
-  if (user && LB.repo && LB.token && score > 0) submitScore();
+  if (user && LB.url && score > 0) submitScore();
   else if (!user && score > 0) setLbNote('Pick a username in the menu to join the global board', true);
   overEl.hidden = false;
 }
@@ -987,16 +973,14 @@ document.getElementById('menuBtn').addEventListener('click', e => {
 const nameInput = document.getElementById('nameInput');
 const nameHint = document.getElementById('nameHint');
 const setupEl = document.getElementById('setupOverlay');
-const setupRepo = document.getElementById('setupRepo');
-const setupToken = document.getElementById('setupToken');
+const setupUrl = document.getElementById('setupUrl');
 const setupMsg = document.getElementById('setupMsg');
 
 const avatar = document.getElementById('avatar');
 const saveNameBtn = document.getElementById('saveNameBtn');
 
 nameInput.value = user;
-setupRepo.value = LB.repo;
-setupToken.value = LB.token;
+setupUrl.value = LB.url;
 
 function paintAvatar() {
   const n = cleanName(nameInput.value);
@@ -1070,25 +1054,21 @@ document.getElementById('closeCfgBtn').addEventListener('click', e => {
 });
 document.getElementById('testBtn').addEventListener('click', async e => {
   e.currentTarget.blur();
-  const repo = setupRepo.value.trim(), token = setupToken.value.trim();
-  if (!repo) return setSetupMsg('✗ enter a repo like yourname/flappy-data', true);
+  const url = setupUrl.value.trim().replace(/\/+$/, '');
+  if (!url) return setSetupMsg('✗ enter a Firebase database URL', true);
   setSetupMsg('Testing…');
   try {
-    const g = await fetch('https://api.github.com/repos/' + repo);
-    if (g.status === 404) return setSetupMsg('✗ repo not found — create it first and make it PUBLIC', true);
-    if (!g.ok) throw new Error('HTTP ' + g.status);
-    if (!token) return setSetupMsg('✓ repo found. Add a token to enable score submitting.', true);
-    const a = await fetch('https://api.github.com/repos/' + repo, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
-    if (a.status === 401 || a.status === 403) return setSetupMsg('✗ token rejected — check Contents: Read & Write on that repo', true);
-    if (!a.ok) throw new Error('HTTP ' + a.status);
-    setSetupMsg('✓ all good — scores will be submitted to ' + repo);
+    const r = await fetch(url + '/leaderboard.json');
+    if (r.status === 404) return setSetupMsg('✗ database not found — check the URL', true);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    setSetupMsg('✓ all good — scores will be submitted to this database');
   } catch (err) { setSetupMsg('✗ ' + err.message, true); }
 });
 document.getElementById('saveCfgBtn').addEventListener('click', e => {
   e.currentTarget.blur();
-  const repo = setupRepo.value.trim(), token = setupToken.value.trim();
-  if (!repo || !token) return setSetupMsg('✗ need both the repo and the token', true);
-  store.set('flappy.lbconf', { repo: repo, token: token });
+  const url = setupUrl.value.trim().replace(/\/+$/, '');
+  if (!url) return setSetupMsg('✗ enter a Firebase database URL', true);
+  store.set('flappy.lbconf', { url: url });
   location.reload();
 });
 
