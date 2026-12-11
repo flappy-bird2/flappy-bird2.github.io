@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><text y=%2226%22 font-size=%2228%22>🐦</text></svg>">
+<title>Flappy Bird</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    overflow: hidden;
+    color: #e8ecf7;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: radial-gradient(1100px 700px at 50% 28%, #232b41 0%, #0e1119 72%);
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  /* ---------- layout: scores on the LEFT, outside the game border ---------- */
+  .stage {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    padding: 10px;
+  }
+  :root { --side: 376px; }
+  .scores {
+    width: 148px;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+    max-height: 100%;
+    overflow: auto;
+    scrollbar-width: none;
+  }
+  .scores::-webkit-scrollbar { display: none; }
+
+  .card {
+    background: rgba(23, 27, 42, 0.85);
+    border: 1px solid #333c58;
+    border-radius: 14px;
+    padding: 12px 13px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+    flex: 0 0 auto;
+  }
+  .card h3 {
+    margin: 0 0 10px;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #93a0c4;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+  .card h3 i { font-style: normal; font-size: 9px; color: #5f6a8c; letter-spacing: 0.08em; }
+  ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: #141a2b;
+    border: 1px solid #232b44;
+    border-radius: 9px;
+    padding: 7px 10px;
+    font: 700 15px/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  li .rank { font-size: 10px; font-weight: 700; color: #5f6a8c; letter-spacing: 0.08em; width: 24px; text-align: left; }
+  li b { font-size: 16px; }
+  li.gold   { border-color: #6b5a22; background: #251f10; }
+  li.gold b { color: #ffd34d; }
+  li.silver b { color: #dfe6f2; }
+  li.bronze b { color: #e5a768; }
+  li.fresh    { border-color: #2f6b3f; background: #12241a; }
+  li.fresh b  { color: #7ee787; }
+  li.empty { justify-content: center; opacity: 0.5; }
+  li.empty .rank { display: none; }
+  .note { font-size: 10.5px; line-height: 1.5; text-align: center; color: #7e89ad; letter-spacing: 0.03em; margin: 0 4px; }
+
+  .wipe {
+    width: 100%; margin-top: 10px;
+    background: #3a1b24; border: 1px solid #5a2a37; border-bottom: 3px solid #2a1219;
+    border-radius: 9px; color: #ff9db0;
+    font: 800 10.5px/1 inherit; letter-spacing: 0.1em; text-transform: uppercase;
+    padding: 9px; cursor: pointer;
+  }
+  .wipe:hover { filter: brightness(1.2); }
+  .wipe:active { transform: translateY(2px); }
+
+  /* right: global leaderboard */
+  .lbpanel {
+    width: 168px;
+    display: flex; flex-direction: column;
+    max-height: 100%; overflow: auto;
+    scrollbar-width: none;
+  }
+  .lbpanel::-webkit-scrollbar { display: none; }
+  .lbpanel li .nm {
+    flex: 1; min-width: 0; margin-left: 8px; text-align: left;
+    font: 600 13px/1.2 inherit; color: #c6cdea;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .lbpanel li.you { border-color: #3f6fb5; background: #141f36; }
+  .lbpanel li.you b { color: #7cc4ff; }
+  .lbpanel li.you .nm { color: #fff; }
+  #lbStatus { font-style: normal; font-size: 9px; letter-spacing: 0.08em; color: #5f6a8c; }
+  #lbStatus.s-live { color: #7ee787; }
+  #lbStatus.s-cache { color: #ffd34d; }
+  #lbStatus.s-off { color: #ff9db0; }
+  .lbnote { margin: 0; font-size: 11.5px; color: #8fe2a2; letter-spacing: 0.03em; }
+  .lbnote.warn { color: #ffb0b0; }
+
+  /* ---------- game frame (portrait, centered) ---------- */
+  .frame {
+    position: relative;
+    height: min(95vh, 860px, calc((100vw - var(--side, 376px)) * 16 / 9));
+    aspect-ratio: 9 / 16;
+    border-radius: 16px;
+    overflow: hidden;
+    cursor: pointer;
+    touch-action: none;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45), 0 0 0 4px #171c2d;
+  }
+  .frame::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border: 5px solid #2c3350;
+    border-radius: 16px;
+    pointer-events: none;
+    z-index: 7;
+  }
+  canvas { display: block; width: 100%; height: 100%; }
+
+  /* ---------- overlays ---------- */
+  .overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    text-align: center;
+    padding: 24px;
+    background: linear-gradient(rgba(8, 10, 18, 0.6), rgba(8, 10, 18, 0.8));
+    backdrop-filter: blur(2px);
+    cursor: default;
+  }
+  [hidden] { display: none !important; }
+
+  .title {
+    margin: 0;
+    font-size: 46px;
+    font-weight: 900;
+    line-height: 0.98;
+    letter-spacing: 0.04em;
+    color: #ffe24b;
+    text-shadow:
+      -2px -2px 0 #4a3200, 2px -2px 0 #4a3200,
+      -2px 2px 0 #4a3200, 2px 2px 0 #4a3200,
+      0 3px 0 #c98a00;
+  }
+  .title span { display: block; font-size: 30px; letter-spacing: 0.34em; margin-top: 6px; color: #fff; text-shadow: 0 2px 0 #1d2438; }
+  .hint { margin: 4px 0 0; font-size: 14px; color: #cfd8ef; }
+  .hint kbd {
+    font: 700 12px/1 ui-monospace, monospace;
+    background: #1b2136; border: 1px solid #3a4468; border-bottom-width: 3px;
+    border-radius: 6px; padding: 4px 7px; color: #ffe24b;
+  }
+  .rule { margin: 0; font-size: 12px; color: #8fe2a2; letter-spacing: 0.04em; }
+  .bestchip {
+    font: 800 13px/1 ui-monospace, monospace;
+    background: rgba(16, 20, 34, 0.85); border: 1px solid #333c58;
+    border-radius: 999px; padding: 8px 16px; color: #93a0c4; letter-spacing: 0.06em;
+  }
+  .bestchip b { color: #ffd34d; font-size: 15px; }
+
+  .namerow {
+    display: flex; align-items: center; gap: 7px;
+    width: 100%; max-width: 272px;
+    background: #131a2c; border: 2px solid #3a4468; border-radius: 999px;
+    padding: 5px 6px 5px 7px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .namerow:focus-within { border-color: #ffd34d; box-shadow: 0 0 0 3px rgba(255, 211, 77, 0.16); }
+  .avatar {
+    flex: none; width: 32px; height: 32px; border-radius: 50%;
+    display: grid; place-items: center;
+    font: 900 15px/1 inherit; color: #201600;
+    background: linear-gradient(#ffe24b, #ffab2e);
+    box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.18);
+  }
+  .avatar.empty { background: #262f4a; color: #7e89ad; font-size: 17px; }
+  #nameInput {
+    flex: 1; min-width: 0; background: none; border: 0; outline: none;
+    color: #e8ecf7; font: 700 15px/1 inherit; letter-spacing: 0.04em;
+    padding: 9px 2px; text-align: left;
+  }
+  #nameInput::placeholder { color: #5f6a8c; font-weight: 600; letter-spacing: 0.02em; }
+  .hint.ok { color: #8fe2a2; font-size: 13px; }
+  .finput {
+    flex: 1; min-width: 0;
+    background: #141a2b; border: 1px solid #3a4468; border-radius: 10px;
+    color: #e8ecf7; font: 700 14px/1 inherit; letter-spacing: 0.04em;
+    padding: 11px 10px; text-align: center; outline: none;
+  }
+  .finput:focus { border-color: #ffd34d; }
+  .finput::placeholder { color: #5f6a8c; font-weight: 600; }
+  .btn.tiny { padding: 10px 15px; font-size: 12px; border-radius: 999px; border-bottom-width: 3px; flex: none; }
+  .gearlink {
+    background: none; border: 0; color: #7e89ad;
+    font: 600 11px/1 inherit; letter-spacing: 0.06em;
+    cursor: pointer; text-decoration: underline; padding: 2px 6px;
+  }
+  .gearlink:hover { color: #b7c2e0; }
+  #setupOverlay .finput { width: 100%; max-width: 280px; }
+
+  .btn {
+    font: 800 16px/1 inherit;
+    letter-spacing: 0.1em;
+    color: #fff;
+    background: linear-gradient(#5cc94a, #3f9c31);
+    border: 0; border-bottom: 4px solid #2c7a22;
+    border-radius: 12px;
+    padding: 14px 34px;
+    cursor: pointer;
+    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.3);
+    transition: transform 0.06s, filter 0.15s;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:active { transform: translateY(3px); }
+  .btn.ghost { background: linear-gradient(#3d4874, #2b3350); border-bottom-color: #1e2438; }
+  .row { display: flex; gap: 12px; }
+
+  .go-title {
+    font-size: 34px; font-weight: 900; letter-spacing: 0.06em; color: #fff;
+    text-shadow: 0 4px 0 #1d2438, 0 8px 18px rgba(0, 0, 0, 0.6); margin: 0;
+  }
+  .newbest {
+    background: #ffd34d; color: #4a3200; font-weight: 900; font-size: 13px;
+    letter-spacing: 0.14em; padding: 6px 18px; border-radius: 999px;
+    animation: pop 0.45s cubic-bezier(0.2, 1.6, 0.4, 1);
+  }
+  @keyframes pop { from { transform: scale(0.3); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+  .stats { display: flex; gap: 10px; }
+  .stat {
+    background: rgba(16, 20, 34, 0.9); border: 1px solid #333c58;
+    border-radius: 12px; padding: 10px 12px; min-width: 84px;
+  }
+  .stat span { display: block; font-size: 9.5px; letter-spacing: 0.14em; text-transform: uppercase; color: #93a0c4; margin-bottom: 5px; }
+  .stat b { font-size: 25px; font-weight: 800; }
+  .stat.speed b { color: #8fe2a2; font-size: 19px; padding-top: 4px; display: block; }
+
+  .mute {
+    position: absolute; top: 10px; right: 10px; z-index: 8;
+    width: 34px; height: 34px; border-radius: 10px;
+    background: rgba(10, 14, 26, 0.55); border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #fff; font-size: 15px; cursor: pointer; display: grid; place-items: center;
+    padding: 0;
+  }
+  .mute:active { transform: translateY(2px); }
+
+  @media (max-width: 760px) {
+    :root { --side: 44px; }
+    .stage { flex-direction: column; align-items: center; overflow-y: auto; gap: 12px; padding: 8px; }
+    .frame { order: -1; }
+    .scores, .lbpanel { width: min(100%, 420px); max-height: none; }
+    .scores { flex-direction: row; flex-wrap: wrap; }
+    .scores .card { flex: 1 1 150px; }
+    .scores .note, .scores .wipe { flex: 1 1 100%; }
+    .note { display: block; }
+  }
+  @media (max-width: 420px) {
+    .card { padding: 9px; border-radius: 11px; }
+    .card h3 { font-size: 9.5px; letter-spacing: 0.1em; }
+    li { font-size: 13px; padding: 6px 7px; border-radius: 7px; }
+    li b { font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <!-- LEFT: outside the game border -->
+  <aside class="scores">
+    <div class="card">
+      <h3>Best Scores <i>TOP 5</i></h3>
+      <ol id="bestList"></ol>
+    </div>
+    <div class="card">
+      <h3>Recent <i>LAST 5</i></h3>
+      <ol id="recentList"></ol>
+    </div>
+    <p class="note">Speed up every 5 points (max 8)</p>
+    <button class="wipe" id="wipeBtn">Wipe scores</button>
+  </aside>
+
+  <!-- GAME -->
+  <div class="frame" id="frame">
+    <canvas id="game" width="360" height="640"></canvas>
+
+    <div class="overlay" id="menuOverlay">
+      <h1 class="title">FLAPPY<span>BIRD</span></h1>
+      <div class="namerow">
+        <span class="avatar empty" id="avatar">?</span>
+        <input id="nameInput" maxlength="12" placeholder="type your name" autocomplete="off" spellcheck="false">
+        <button class="btn tiny" id="saveNameBtn">SAVE</button>
+      </div>
+      <p class="hint" id="nameHint">pick a username to join the global board</p>
+      <p class="hint"><kbd>SPACE</kbd> / click to flap</p>
+      <p class="rule">Speed up every 5 points · max 8 times</p>
+      <button class="btn" id="startBtn">PLAY</button>
+      <div class="bestchip">BEST: <b id="menuBest">0</b></div>
+      <button class="gearlink" id="gearBtn">&#9881; leaderboard setup</button>
+    </div>
+
+    <div class="overlay" id="overOverlay" hidden>
+      <h2 class="go-title">GAME OVER</h2>
+      <div class="newbest" id="newBestBadge" hidden>NEW BEST!</div>
+      <div class="stats">
+        <div class="stat"><span>Score</span><b id="finalScore">0</b></div>
+        <div class="stat"><span>Best</span><b id="finalBest">0</b></div>
+        <div class="stat speed"><span>Reached</span><b id="finalSpeed">LV 1</b></div>
+      </div>
+      <div class="row">
+        <button class="btn" id="againBtn">PLAY AGAIN</button>
+        <button class="btn ghost" id="menuBtn">MENU</button>
+      </div>
+      <p class="lbnote" id="lbNote" hidden></p>
+    </div>
+
+    <div class="overlay" id="setupOverlay" hidden>
+      <h2 class="go-title" style="font-size:22px">LEADERBOARD SETUP</h2>
+      <p class="hint" style="font-size:12px;color:#93a0c4;line-height:1.6">
+        Public GitHub repo + access token.<br>
+        Saved here they work in <b>this browser only</b>.<br>
+        Paste them into the <b>LB_FILE</b> block in the file<br>to enable submissions for <b>all players</b>.
+      </p>
+      <input id="setupRepo" class="finput" placeholder="yourname/flappy-data" spellcheck="false" autocomplete="off">
+      <input id="setupToken" class="finput" type="password" placeholder="github_pat_..." spellcheck="false" autocomplete="off">
+      <div class="row">
+        <button class="btn ghost" id="testBtn">TEST</button>
+        <button class="btn" id="saveCfgBtn">SAVE</button>
+        <button class="btn ghost" id="closeCfgBtn">CLOSE</button>
+      </div>
+      <p class="lbnote" id="setupMsg" hidden></p>
+    </div>
+
+    <button class="mute" id="muteBtn" title="Sound">&#128266;</button>
+  </div>
+
+  <!-- RIGHT: global leaderboard -->
+  <aside class="lbpanel">
+    <div class="card">
+      <h3>Global Top 20 <i id="lbStatus">…</i></h3>
+      <ol id="lbList"><li class="empty"><b>loading…</b></li></ol>
+    </div>
+  </aside>
+</div>
+
+<script>
+'use strict';
+
+/* ================= setup ================= */
+const W = 360, H = 640, GROUND_H = 80, GROUND_Y = H - GROUND_H;
+const BIRD_X = 105, BIRD_R = 10;
+// hitbox roughly matches the visible sprite (body + most of the beak)
+const HB_L = 14, HB_R = 18, HB_T = 10, HB_B = 10;
+const GRAVITY = 1500, FLAP = -430, MAX_FALL = 640;
+const PIPE_W = 56, SPACING = 178;
+const BASE_SPEED = 135, SPEED_F = 1.06, MAX_SPEEDUPS = 8;
+const BASE_GAP = 152, GAP_DEC = 3.5, MIN_GAP = 108, MARGIN = 66;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const frame = document.getElementById('frame');
+const menuEl = document.getElementById('menuOverlay');
+const overEl = document.getElementById('overOverlay');
+const bestList = document.getElementById('bestList');
+const recentList = document.getElementById('recentList');
+const menuBest = document.getElementById('menuBest');
+const muteBtn = document.getElementById('muteBtn');
+
+function fitCanvas() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  canvas.width = Math.round(W * dpr);
+  canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+fitCanvas();
+window.addEventListener('resize', fitCanvas);
+
+/* ================= storage ================= */
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+function loadArr(k) {
+  const v = store.get(k, []);
+  if (!Array.isArray(v)) return [];
+  return v.filter(n => typeof n === 'number' && isFinite(n)).map(n => Math.round(n)).slice(0, 5);
+}
+// one-time fresh start: clear saved scores & leftovers from earlier builds (runs once per browser)
+if (!store.get('flappy.fresh', 0)) {
+  store.set('flappy.best', []);
+  store.set('flappy.recent', []);
+  try { localStorage.removeItem('flappy.lb'); localStorage.removeItem('flappy.lbconf'); } catch (e) {}
+  store.set('flappy.fresh', 1);
+}
+let best = loadArr('flappy.best');
+let recent = loadArr('flappy.recent');
+
+function renderPanels() {
+  bestList.innerHTML = best.length
+    ? best.map((s, i) => {
+        const cls = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
+        return '<li class="' + cls + '"><span class="rank">' + (i + 1) + '</span><b>' + s + '</b></li>';
+      }).join('')
+    : '<li class="empty"><b>—</b></li>';
+  recentList.innerHTML = recent.length
+    ? recent.map((s, i) =>
+        '<li class="' + (i === 0 ? 'fresh' : '') + '"><span class="rank">' +
+        (i === 0 ? 'new' : i + 1) + '</span><b>' + s + '</b></li>'
+      ).join('')
+    : '<li class="empty"><b>—</b></li>';
+  menuBest.textContent = best[0] || 0;
+}
+renderPanels();
+
+/* ================= username + global leaderboard =================
+   GLOBAL SETUP (scores from ALL players): a PUBLIC GitHub repo + a
+   fine-grained access token with Contents: Read & Write on that repo.
+   Fill in the token below (repo is pre-filled for flappy-bird2): */
+const LB_FILE = { repo: "flappy-bird2/flappy-bird2.github.io", token: "", path: "leaderboard.json" };
+/* (leave token empty to configure from the in-game ⚙ menu instead — that
+    only enables submissions for THIS browser) */
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const cleanName = v => String(v || '').replace(/[^\p{L}\p{N} _\-.]/gu, '').trim().slice(0, 12);
+let user = cleanName(store.get('flappy.user', ''));
+
+let board = [];
+let boardState = 'loading';
+let lastSubmit = 0;
+
+const LB = (LB_FILE.repo && LB_FILE.token)
+  ? { repo: LB_FILE.repo, token: LB_FILE.token, path: LB_FILE.path }
+  : (() => {
+      const s = store.get('flappy.lbconf', null);
+      return (s && s.repo && s.token)
+        ? { repo: s.repo, token: s.token, path: s.path || 'leaderboard.json' }
+        : { repo: '', token: '', path: 'leaderboard.json' };
+    })();
+
+const lbApi = () => 'https://api.github.com/repos/' + LB.repo + '/contents/' + (LB.path || 'leaderboard.json');
+const b64e = s => btoa(unescape(encodeURIComponent(s)));
+const b64d = s => { try { return decodeURIComponent(escape(atob(String(s).replace(/\s/g, '')))); } catch (e) { return null; } };
+
+function sanitizeEntries(raw) {
+  if (!Array.isArray(raw)) return [];
+  const map = new Map();
+  for (const e of raw) {
+    if (!e || typeof e !== 'object') continue;
+    const name = cleanName(e.name);
+    const score = Math.max(0, Math.min(999999, Math.round(Number(e.score) || 0)));
+    if (!name || score <= 0) continue;
+    const k = name.toLowerCase();
+    const prev = map.get(k);
+    if (!prev || score > prev.score) map.set(k, { name, score });
+  }
+  return [...map.values()].sort((a, b) => b.score - a.score).slice(0, 100);
+}
+
+function renderBoard() {
+  const list = document.getElementById('lbList');
+  const st = document.getElementById('lbStatus');
+  st.textContent = { loading: '…', live: 'live', cache: 'cached', offline: 'offline', error: 'error', unconfigured: '—' }[boardState] || '';
+  st.className = { live: 's-live', cache: 's-cache', offline: 's-off', error: 's-off' }[boardState] || '';
+  if (boardState === 'unconfigured') { list.innerHTML = '<li class="empty"><b>not set up</b></li>'; return; }
+  if (!board.length) {
+    list.innerHTML = '<li class="empty"><b>' + (boardState === 'loading' ? 'loading…' : 'no scores yet') + '</b></li>';
+    return;
+  }
+  const me = user.toLowerCase();
+  list.innerHTML = board.slice(0, 20).map((e, i) => {
+    const mine = !!me && e.name.toLowerCase() === me;
+    const rc = i === 0 ? 'gold' : i === 1 ? 'silver' : i === 2 ? 'bronze' : '';
+    return '<li class="' + (mine ? 'you ' : '') + rc + '"><span class="rank">' + (i + 1) +
+      '</span><span class="nm">' + esc(e.name) + '</span><b>' + e.score + '</b></li>';
+  }).join('');
+}
+
+async function loadBoard() {
+  if (!LB.repo) { boardState = 'unconfigured'; renderBoard(); return; }
+  const cached = store.get('flappy.lb', null);
+  if (cached) { board = sanitizeEntries(cached.entries); boardState = 'cache'; renderBoard(); }
+  if (cached && Date.now() - cached.ts < 120000) return; // GitHub allows 60 unauth reads/hour/IP
+  try {
+    const r = await fetch(lbApi());
+    if (r.status === 404) { board = []; boardState = 'live'; renderBoard(); return; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const j = await r.json();
+    let data = {};
+    try { data = JSON.parse(b64d(j.content) || '{}') || {}; } catch (e) {}
+    board = sanitizeEntries(data.entries);
+    store.set('flappy.lb', { ts: Date.now(), entries: board });
+    boardState = 'live';
+    renderBoard();
+  } catch (e) {
+    boardState = board.length ? 'cache' : 'offline';
+    renderBoard();
+  }
+}
+
+function setLbNote(txt, warn) {
+  const el = document.getElementById('lbNote');
+  if (!txt) { el.hidden = true; return; }
+  el.textContent = txt;
+  el.className = 'lbnote' + (warn ? ' warn' : '');
+  el.hidden = false;
+}
+
+async function submitScore() {
+  const sc = score;
+  if (!(sc > 0) || !user || !LB.repo || !LB.token) return;
+  const now = Date.now();
+  if (now - lastSubmit < 5000) return;
+  lastSubmit = now;
+  setLbNote('Submitting to the global board…');
+  try {
+    const url = lbApi();
+    let sha = null;
+    let entries = board.slice();
+    const r = await fetch(url, { headers: { Authorization: 'Bearer ' + LB.token, Accept: 'application/vnd.github+json' } });
+    if (r.status === 200) {
+      const j = await r.json();
+      sha = j.sha;
+      let data = {};
+      try { data = JSON.parse(b64d(j.content) || '{}') || {}; } catch (e) {}
+      entries = sanitizeEntries(data.entries);
+    } else if (r.status !== 404) throw new Error('read HTTP ' + r.status);
+    entries = sanitizeEntries(entries.concat([{ name: user, score: sc }]));
+    const w = await fetch(url, {
+      method: 'PUT',
+      headers: { Authorization: 'Bearer ' + LB.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' },
+      body: JSON.stringify(Object.assign(
+        { message: 'LB: ' + user + ' scored ' + sc, content: b64e(JSON.stringify({ updated: Date.now(), entries: entries })) },
+        sha ? { sha } : {}
+      ))
+    });
+    if (!w.ok) throw new Error('write HTTP ' + w.status);
+    board = entries;
+    store.set('flappy.lb', { ts: Date.now(), entries: board });
+    boardState = 'live';
+    renderBoard();
+    setLbNote('✓ ' + sc + ' added to the global board');
+  } catch (e) {
+    setLbNote("⚠ couldn't reach the global board — score kept locally", true);
+  }
+}
+
+/* ================= sound ================= */
+let actx = null, muted = false;
+function ac() {
+  if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+  if (actx.state === 'suspended') actx.resume();
+  return actx;
+}
+function beep(freq, dur, type, vol, slide) {
+  if (muted) return;
+  try {
+    const a = ac(), o = a.createOscillator(), g = a.createGain(), now = a.currentTime;
+    o.type = type || 'square';
+    o.frequency.setValueAtTime(freq, now);
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq + slide), now + dur);
+    g.gain.setValueAtTime(vol || 0.05, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(now); o.stop(now + dur + 0.02);
+  } catch (e) {}
+}
+const sfx = {
+  flap:  () => beep(540, 0.08, 'square', 0.05, -180),
+  score: () => { beep(880, 0.07, 'square', 0.05); setTimeout(() => beep(1320, 0.09, 'square', 0.05), 70); },
+  hit:   () => beep(190, 0.3, 'sawtooth', 0.09, -140),
+  level: () => { beep(660, 0.08, 'square', 0.05); setTimeout(() => beep(990, 0.14, 'square', 0.05), 90); }
+};
+muteBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  muted = !muted;
+  muteBtn.innerHTML = muted ? '&#128263;' : '&#128266;';
+});
+
+/* ================= world data ================= */
+const clouds = [];
+for (let i = 0; i < 5; i++) clouds.push({ x: Math.random() * W, y: 30 + Math.random() * 170, s: 0.7 + Math.random() * 0.7 });
+
+const SKY_W = 760, skyline = [];
+(() => { let x = 0; while (x < SKY_W) { const w = 34 + Math.floor(Math.random() * 46), h = 34 + Math.floor(Math.random() * 54); skyline.push({ x, w, h }); x += w + 6; } })();
+
+const BUSH_W = 520, bushes = [];
+(() => { let x = 0; while (x < BUSH_W) { bushes.push({ x, r: 12 + Math.random() * 9 }); x += 30 + Math.random() * 12; } })();
+
+/* ================= state ================= */
+let state = 'menu';           // menu | play | dying | over
+let score = 0, level = 0, speed = BASE_SPEED;
+let pipes = [], scroll = 0, t = 0, last = 0;
+let flash = 0, shake = 0, toast = null;
+const bird = { x: BIRD_X, y: H * 0.42, vy: 0, rot: 0 };
+
+function start() {
+  syncName();
+  score = 0; level = 0; speed = BASE_SPEED;
+  pipes = []; toast = null; flash = 0; shake = 0;
+  bird.y = H * 0.45; bird.vy = FLAP * 0.85; bird.rot = -0.3;
+  state = 'play';
+  menuEl.hidden = true;
+  overEl.hidden = true;
+  beep(620, 0.1, 'square', 0.05, 200);
+}
+function flap() {
+  if (state !== 'play') return;
+  bird.vy = FLAP;
+  sfx.flap();
+}
+function die() {
+  state = 'dying';
+  bird.vy = -170;
+  flash = 0.25;
+  shake = 8;
+  sfx.hit();
+}
+function finish() {
+  state = 'over';
+  const prevBest = best.length ? best[0] : 0;
+  const isBest = score > 0 && score > prevBest;
+  if (score > 0) { best.push(score); best.sort((a, b) => b - a); best = best.slice(0, 5); }
+  recent.unshift(score); recent = recent.slice(0, 5);
+  store.set('flappy.best', best);
+  store.set('flappy.recent', recent);
+  renderPanels();
+  document.getElementById('finalScore').textContent = score;
+  document.getElementById('finalBest').textContent = best[0] || 0;
+  document.getElementById('finalSpeed').textContent = 'LV ' + (level + 1);
+  document.getElementById('newBestBadge').hidden = !isBest;
+  setLbNote('');
+  if (user && LB.repo && LB.token && score > 0) submitScore();
+  else if (!user && score > 0) setLbNote('Pick a username in the menu to join the global board', true);
+  overEl.hidden = false;
+}
+function spawnPipe() {
+  const gap = Math.max(MIN_GAP, BASE_GAP - GAP_DEC * level);
+  const top = MARGIN + Math.random() * (GROUND_Y - MARGIN * 2 - gap);
+  pipes.push({ x: W + 30, px: W + 30, top, gap, scored: false });
+}
+function onScore() {
+  const nl = Math.min(Math.floor(score / 5), MAX_SPEEDUPS);
+  if (nl > level) {
+    level = nl;
+    speed = BASE_SPEED * Math.pow(SPEED_F, level);
+    toast = { text: 'SPEED UP!  LV ' + (level + 1), life: 1.2 };
+    sfx.level();
+  }
+}
+function collision() {
+  if (bird.y + HB_B >= GROUND_Y) return true;
+  for (const p of pipes) {
+    // swept x: pipe spans from p.x to p.px+PIPE_W during this frame (no tunneling)
+    if (bird.x + HB_R > p.x - 4 && bird.x - HB_L < p.px + PIPE_W + 4) {
+      if (bird.y - HB_T < p.top || bird.y + HB_B > p.top + p.gap) return true;
+    }
+  }
+  return false;
+}
+
+/* ================= update ================= */
+function update(dt) {
+  const scrollSpeed = state === 'play' ? speed : state === 'menu' ? 55 : 0;
+  scroll += scrollSpeed * dt;
+  for (const c of clouds) {
+    c.x -= scrollSpeed * 0.18 * dt;
+    if (c.x < -90) { c.x = W + 60 + Math.random() * 120; c.y = 30 + Math.random() * 170; }
+  }
+  if (flash > 0) flash = Math.max(0, flash - dt * 2.5);
+  if (shake > 0) shake = Math.max(0, shake - dt * 45);
+  if (toast) { toast.life -= dt; if (toast.life <= 0) toast = null; }
+
+  if (state === 'menu') {
+    bird.y = H * 0.42 + Math.sin(t * 2.6) * 9;
+    bird.rot = Math.sin(t * 2.6) * 0.12;
+    return;
+  }
+
+  if (state === 'play') {
+    bird.vy = Math.min(MAX_FALL, bird.vy + GRAVITY * dt);
+    bird.y += bird.vy * dt;
+    if (bird.y < BIRD_R + 4) { bird.y = BIRD_R + 4; bird.vy = Math.max(0, bird.vy); }
+    if (bird.vy < 0) bird.rot = -0.45; // nose up stays snappy, like classic Flappy
+    else {
+      // ease into the dive instead of snapping nose-down instantly
+      const target = Math.min(Math.PI / 2, (bird.vy / MAX_FALL) * 1.7);
+      bird.rot += (target - bird.rot) * (1 - Math.exp(-dt * 6));
+    }
+
+    for (const p of pipes) { p.px = p.x; p.x -= speed * dt; }
+    while (pipes.length && pipes[0].x < -PIPE_W - 14) pipes.shift();
+    if (!pipes.length || pipes[pipes.length - 1].x <= W - SPACING) spawnPipe();
+
+    for (const p of pipes) {
+      if (!p.scored && p.x + PIPE_W + 4 < bird.x) { p.scored = true; score++; sfx.score(); onScore(); }
+    }
+    if (collision()) die();
+  } else if (state === 'dying') {
+    bird.vy = Math.min(MAX_FALL, bird.vy + 2100 * dt);
+    bird.y += bird.vy * dt;
+    bird.rot += (Math.PI / 2 - bird.rot) * (1 - Math.exp(-dt * 4.5)); // slow, graceful dive
+    if (bird.y + HB_B >= GROUND_Y) { bird.y = GROUND_Y - HB_B; finish(); }
+  } else if (state === 'over') {
+    bird.rot += (Math.PI / 2 - bird.rot) * (1 - Math.exp(-dt * 4.5)); // settle flat on the ground
+  }
+}
+
+/* ================= drawing ================= */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, GROUND_Y);
+  g.addColorStop(0, '#4ec0ca');
+  g.addColorStop(1, '#9be8ea');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, GROUND_Y);
+
+  // clouds
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  for (const c of clouds) {
+    ctx.beginPath();
+    ctx.arc(c.x, c.y, 16 * c.s, 0, Math.PI * 2);
+    ctx.arc(c.x + 17 * c.s, c.y - 7 * c.s, 13 * c.s, 0, Math.PI * 2);
+    ctx.arc(c.x + 34 * c.s, c.y, 15 * c.s, 0, Math.PI * 2);
+    ctx.rect(c.x, c.y, 34 * c.s, 15 * c.s);
+    ctx.fill();
+  }
+
+  // distant skyline
+  const skyOff = -((scroll * 0.42) % SKY_W);
+  ctx.fillStyle = '#78cdb4';
+  for (const k of [skyOff, skyOff + SKY_W]) {
+    for (const b of skyline) {
+      ctx.fillRect(b.x + k, GROUND_Y - b.h, b.w, b.h);
+      if (b.h > 56) {
+        ctx.fillStyle = 'rgba(255,255,255,0.3)';
+        ctx.fillRect(b.x + k + 7, GROUND_Y - b.h + 9, 6, 6);
+        ctx.fillRect(b.x + k + 19, GROUND_Y - b.h + 9, 6, 6);
+        ctx.fillStyle = '#78cdb4';
+      }
+    }
+  }
+
+  // bushes
+  const bushOff = -((scroll * 0.62) % BUSH_W);
+  ctx.fillStyle = '#55b32e';
+  for (const k of [bushOff, bushOff + BUSH_W]) {
+    for (const b of bushes) {
+      ctx.beginPath();
+      ctx.arc(b.x + k, GROUND_Y + 4, b.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+}
+
+function pipeRect(x, y, w, h) {
+  const g = ctx.createLinearGradient(x, 0, x + w, 0);
+  g.addColorStop(0, '#478f21');
+  g.addColorStop(0.22, '#8ce05a');
+  g.addColorStop(0.55, '#6bc93a');
+  g.addColorStop(1, '#478f21');
+  ctx.fillStyle = g;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#3b7a1b';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.30)';
+  ctx.fillRect(x + 7, y + 3, 5, h - 6);
+}
+
+function drawPipes() {
+  for (const p of pipes) {
+    pipeRect(p.x, -12, PIPE_W, p.top + 12);
+    pipeRect(p.x - 5, p.top - 24, PIPE_W + 10, 24);
+    const by = p.top + p.gap;
+    pipeRect(p.x, by, PIPE_W, GROUND_Y - by + 12);
+    pipeRect(p.x - 5, by, PIPE_W + 10, 24);
+  }
+}
+
+function drawGround() {
+  ctx.fillStyle = '#ded895';
+  ctx.fillRect(0, GROUND_Y, W, GROUND_H);
+  ctx.fillStyle = '#d2c97c';
+  const o = -(scroll % 44);
+  for (let x = o - 44; x < W + 44; x += 44) ctx.fillRect(x, GROUND_Y + 20, 22, GROUND_H - 20);
+  ctx.fillStyle = '#73bf2e';
+  ctx.fillRect(0, GROUND_Y, W, 14);
+  ctx.fillStyle = '#93d94b';
+  ctx.fillRect(0, GROUND_Y, W, 4);
+  ctx.fillStyle = '#59a322';
+  ctx.fillRect(0, GROUND_Y + 14, W, 3);
+}
+
+function drawBird() {
+  ctx.save();
+  ctx.translate(BIRD_X, bird.y);
+  ctx.rotate(bird.rot);
+
+  // body
+  ctx.beginPath();
+  ctx.ellipse(0, 0, 15, 11, 0, 0, Math.PI * 2);
+  ctx.fillStyle = '#f9d71c';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#3b2f0b';
+  ctx.stroke();
+
+  // belly
+  ctx.beginPath();
+  ctx.ellipse(0, 4.5, 10, 4.5, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.fill();
+
+  // wing
+  const wy = state === 'dying' ? 6 : Math.sin(t * 16) * 3;
+  ctx.beginPath();
+  ctx.ellipse(-5, 2 + wy * 0.7, 8, 5.5, -0.25, 0, Math.PI * 2);
+  ctx.fillStyle = '#f0b429';
+  ctx.fill();
+  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#3b2f0b';
+  ctx.stroke();
+
+  // eye
+  ctx.beginPath();
+  ctx.arc(7, -4.5, 4.6, 0, Math.PI * 2);
+  ctx.fillStyle = '#fff';
+  ctx.fill();
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(8.4, -4.5, 2.1, 0, Math.PI * 2);
+  ctx.fillStyle = '#20180a';
+  ctx.fill();
+
+  // beak
+  ctx.beginPath();
+  ctx.moveTo(11, -1); ctx.lineTo(22.5, 3); ctx.lineTo(11, 3.6); ctx.closePath();
+  ctx.fillStyle = '#f9a01e';
+  ctx.fill();
+  ctx.lineWidth = 1.2;
+  ctx.strokeStyle = '#b8530c';
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(11, 3.6); ctx.lineTo(22.5, 3); ctx.lineTo(11, 7.6); ctx.closePath();
+  ctx.fillStyle = '#e86a12';
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+function drawHUD() {
+  ctx.textBaseline = 'alphabetic';
+  ctx.lineJoin = 'round';
+
+  if (state !== 'menu') {
+    ctx.textAlign = 'center';
+    ctx.font = '900 54px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = 'rgba(23,28,14,0.55)';
+    ctx.strokeText(score, W / 2, 92);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(score, W / 2, 92);
+  }
+
+  if (state !== 'menu') {
+    const label = 'LV ' + (level + 1) + '   ×' + (speed / BASE_SPEED).toFixed(2);
+    ctx.font = '800 13px ui-monospace, Menlo, Consolas, monospace';
+    const w = ctx.measureText(label).width + 22;
+    roundRect(12, 14, w, 26, 13);
+    ctx.fillStyle = 'rgba(12,16,28,0.55)';
+    ctx.fill();
+    ctx.fillStyle = '#ffe24b';
+    ctx.textAlign = 'left';
+    ctx.fillText(label, 23, 31.5);
+  }
+
+  if (toast) {
+    const a = Math.min(1, toast.life * 2.2);
+    const y = 175 + (1.2 - toast.life) * 26;
+    ctx.globalAlpha = a;
+    ctx.textAlign = 'center';
+    ctx.font = '900 24px system-ui, -apple-system, "Segoe UI", sans-serif';
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = 'rgba(30,20,0,0.7)';
+    ctx.strokeText(toast.text, W / 2, y);
+    ctx.fillStyle = '#ffe24b';
+    ctx.fillText(toast.text, W / 2, y);
+    ctx.globalAlpha = 1;
+  }
+}
+
+function draw() {
+  ctx.save();
+  if (shake > 0) ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  drawBackground();
+  drawPipes();
+  drawGround();
+  drawBird();
+  drawHUD();
+  ctx.restore();
+  if (flash > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,' + flash.toFixed(3) + ')';
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+/* ================= loop ================= */
+function loop(ts) {
+  const dt = Math.min(0.033, last ? (ts - last) / 1000 : 0);
+  last = ts;
+  t += dt;
+  update(dt);
+  draw();
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ================= input ================= */
+frame.addEventListener('pointerdown', e => {
+  // never swallow clicks on buttons/inputs — otherwise the name field can't take focus
+  if (e.target.closest('button, input, textarea, select, a, .namerow')) return;
+  e.preventDefault();
+  if (state === 'menu') { if (!setupEl.hidden) return; syncName(); start(); }
+  else if (state === 'play') flap();
+});
+
+window.addEventListener('keydown', e => {
+  if (e.repeat) return;
+  if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) return;
+  if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW' || e.code === 'Enter') {
+    e.preventDefault();
+    if (!setupEl.hidden) return;
+    if (state === 'menu') { syncName(); start(); }
+    else if (state === 'play') flap();
+    else if (state === 'over') start();
+  }
+});
+
+document.getElementById('startBtn').addEventListener('click', e => { e.currentTarget.blur(); start(); });
+document.getElementById('againBtn').addEventListener('click', e => { e.currentTarget.blur(); start(); });
+document.getElementById('menuBtn').addEventListener('click', e => {
+  e.currentTarget.blur();
+  state = 'menu';
+  pipes = [];
+  toast = null;
+  overEl.hidden = true;
+  menuEl.hidden = false;
+  renderPanels();
+});
+
+/* ================= menu: username / wipe / leaderboard setup ================= */
+const nameInput = document.getElementById('nameInput');
+const nameHint = document.getElementById('nameHint');
+const setupEl = document.getElementById('setupOverlay');
+const setupRepo = document.getElementById('setupRepo');
+const setupToken = document.getElementById('setupToken');
+const setupMsg = document.getElementById('setupMsg');
+
+const avatar = document.getElementById('avatar');
+const saveNameBtn = document.getElementById('saveNameBtn');
+
+nameInput.value = user;
+setupRepo.value = LB.repo;
+setupToken.value = LB.token;
+
+function paintAvatar() {
+  const n = cleanName(nameInput.value);
+  if (n) { avatar.textContent = n[0].toUpperCase(); avatar.classList.remove('empty'); }
+  else { avatar.textContent = '?'; avatar.classList.add('empty'); }
+}
+function paintHint(saved) {
+  nameHint.classList.toggle('ok', !!saved);
+  nameHint.textContent = !user
+    ? 'pick a username to join the global board'
+    : (saved ? '✓ saved — playing as ' + user : 'playing as ' + user);
+}
+function syncName() {
+  const n = cleanName(nameInput.value);
+  nameInput.value = n;
+  if (n !== user) {
+    user = n;
+    store.set('flappy.user', user);
+    renderBoard();
+  }
+  paintAvatar();
+  paintHint(false);
+  return user;
+}
+function savedFlash() {
+  if (!user) return;
+  paintHint(true);
+  saveNameBtn.textContent = '✓';
+  setTimeout(() => { saveNameBtn.textContent = 'SAVE'; }, 1100);
+}
+paintAvatar();
+paintHint(false);
+function setSetupMsg(t, warn) {
+  if (!t) { setupMsg.hidden = true; return; }
+  setupMsg.textContent = t;
+  setupMsg.className = 'lbnote' + (warn ? ' warn' : '');
+  setupMsg.hidden = false;
+}
+
+saveNameBtn.addEventListener('click', e => {
+  e.currentTarget.blur();
+  syncName();
+  nameInput.blur();
+  savedFlash();
+});
+nameInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') { e.preventDefault(); syncName(); nameInput.blur(); savedFlash(); }
+  else if (e.key === 'Escape') { nameInput.value = user; paintAvatar(); nameInput.blur(); }
+});
+nameInput.addEventListener('input', paintAvatar);
+nameInput.addEventListener('blur', () => { if (cleanName(nameInput.value) !== user) syncName(); }); // typing then clicking away still saves
+
+document.getElementById('wipeBtn').addEventListener('click', () => {
+  if (!confirm('Delete your local best & recent scores?\n(The global board is not affected)')) return;
+  best = []; recent = [];
+  store.set('flappy.best', []);
+  store.set('flappy.recent', []);
+  renderPanels();
+});
+
+document.getElementById('gearBtn').addEventListener('click', e => {
+  e.currentTarget.blur();
+  menuEl.hidden = true;
+  setupEl.hidden = false;
+  setSetupMsg('');
+});
+document.getElementById('closeCfgBtn').addEventListener('click', e => {
+  e.currentTarget.blur();
+  setupEl.hidden = true;
+  menuEl.hidden = false;
+});
+document.getElementById('testBtn').addEventListener('click', async e => {
+  e.currentTarget.blur();
+  const repo = setupRepo.value.trim(), token = setupToken.value.trim();
+  if (!repo) return setSetupMsg('✗ enter a repo like yourname/flappy-data', true);
+  setSetupMsg('Testing…');
+  try {
+    const g = await fetch('https://api.github.com/repos/' + repo);
+    if (g.status === 404) return setSetupMsg('✗ repo not found — create it first and make it PUBLIC', true);
+    if (!g.ok) throw new Error('HTTP ' + g.status);
+    if (!token) return setSetupMsg('✓ repo found. Add a token to enable score submitting.', true);
+    const a = await fetch('https://api.github.com/repos/' + repo, { headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' } });
+    if (a.status === 401 || a.status === 403) return setSetupMsg('✗ token rejected — check Contents: Read & Write on that repo', true);
+    if (!a.ok) throw new Error('HTTP ' + a.status);
+    setSetupMsg('✓ all good — scores will be submitted to ' + repo);
+  } catch (err) { setSetupMsg('✗ ' + err.message, true); }
+});
+document.getElementById('saveCfgBtn').addEventListener('click', e => {
+  e.currentTarget.blur();
+  const repo = setupRepo.value.trim(), token = setupToken.value.trim();
+  if (!repo || !token) return setSetupMsg('✗ need both the repo and the token', true);
+  store.set('flappy.lbconf', { repo: repo, token: token });
+  location.reload();
+});
+
+/* initial leaderboard load */
+loadBoard();
+</script>
+</body>
+</html>
